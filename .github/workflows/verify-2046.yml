@@ -1,0 +1,55 @@
+name: Verify 2046 (temporary, fork only)
+
+on:
+  push:
+    branches: [verify-2046]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      TEST_FILE: hkj-spring/autoconfigure/src/test/java/org/higherkindedj/spring/actuator/ObservableEffectBoundaryTest.java
+      MAIN_FILE: hkj-spring/autoconfigure/src/main/java/org/higherkindedj/spring/actuator/ObservableEffectBoundary.java
+      FIX_SHA: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 3
+
+      - uses: ./.github/actions/set-up-build
+
+      - name: Add the 200 ms pause after delegate.runAsync
+        run: |
+          sed -i 's|^\(\s*\)CompletableFuture<A> running = delegate.runAsync(program);|&\n\1try { Thread.sleep(200); } catch (InterruptedException e) { throw new IllegalStateException(e); }|' "$MAIN_FILE"
+          git diff "$MAIN_FILE"
+
+      - name: "Before: the test as on main, with the pause"
+        id: before
+        continue-on-error: true
+        run: |
+          git show "$(git log -n 1 --format=%H -- "$TEST_FILE")~1:$TEST_FILE" > "$TEST_FILE"
+          git diff --stat
+          ./gradlew :hkj-spring:autoconfigure:test --tests '*actuator.ObservableEffectBoundaryTest'
+
+      - name: "Before: the reason from the test report"
+        if: always()
+        run: grep -rh -A2 "AssertionFailedError" hkj-spring/autoconfigure/build/test-results/test/*.xml | head -20 || true
+
+      - name: "After: the fixed test, with the pause"
+        run: |
+          git checkout HEAD -- "$TEST_FILE"
+          git diff --stat
+          ./gradlew :hkj-spring:autoconfigure:test --tests '*actuator.ObservableEffectBoundaryTest' --rerun
+          grep -h "<testsuite" hkj-spring/autoconfigure/build/test-results/test/*ObservableEffectBoundary*.xml
+
+      - name: "Without the pause: spotless and the module's check"
+        run: |
+          git checkout HEAD -- "$MAIN_FILE"
+          git status --short
+          ./gradlew spotlessCheck :hkj-spring:autoconfigure:check
+
+      - name: The before step must have failed
+        run: test "${{ steps.before.outcome }}" = "failure"
