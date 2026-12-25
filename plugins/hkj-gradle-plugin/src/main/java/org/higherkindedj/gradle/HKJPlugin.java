@@ -178,12 +178,6 @@ public class HKJPlugin implements Plugin<Project> {
                   sourceSet.getAnnotationProcessorConfigurationName(),
                   GROUP_ID + ":hkj-spring-boot-client-processor:" + version));
     }
-
-    // Test assertions: hkj-test brings AssertJ, so it is added only when the build asks for it, and
-    // only to the test class path.
-    if (Boolean.TRUE.equals(extension.getTestAssertions().get())) {
-      deps.add("testImplementation", GROUP_ID + ":hkj-test:" + version);
-    }
   }
 
   private void configurePreviewFeatures(Project project) {
